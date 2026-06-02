@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>🍽️ 오늘 회식 메뉴 투표</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* ===== Reset & Base ===== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', 'Apple SD Gothic Neo', sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    /* ===== Card ===== */
+    .card {
+      background: #fff;
+      border-radius: 24px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+      width: 100%;
+      max-width: 520px;
+      overflow: hidden;
+    }
+
+    /* ===== Header ===== */
+    .card-header {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      padding: 32px 32px 24px;
+      text-align: center;
+      color: #fff;
+    }
+    .card-header .emoji { font-size: 48px; display: block; margin-bottom: 8px; }
+    .card-header h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
+    .card-header p  { font-size: 14px; opacity: 0.85; margin-top: 6px; }
+
+    /* ===== Body ===== */
+    .card-body { padding: 32px; }
+
+    /* ===== Section Label ===== */
+    .section-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      margin-bottom: 12px;
+    }
+
+    /* ===== Voter Grid ===== */
+    .voter-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 28px;
+    }
+    .voter-btn {
+      padding: 10px 4px;
+      border: 2px solid #e2e8f0;
+      border-radius: 12px;
+      background: #f8fafc;
+      font-size: 13px;
+      font-weight: 600;
+      color: #4a5568;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-align: center;
+    }
+    .voter-btn:hover { border-color: #667eea; color: #667eea; background: #eef2ff; }
+    .voter-btn.selected {
+      border-color: #667eea;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(102,126,234,0.4);
+      transform: translateY(-1px);
+    }
+
+    /* ===== Menu Grid ===== */
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .menu-btn {
+      padding: 18px 12px;
+      border: 2px solid #e2e8f0;
+      border-radius: 16px;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: all 0.2s;
+      text-align: center;
+    }
+    .menu-btn .menu-emoji { font-size: 32px; display: block; margin-bottom: 6px; }
+    .menu-btn .menu-name  { font-size: 15px; font-weight: 700; color: #2d3748; }
+    .menu-btn:hover { border-color: #667eea; background: #eef2ff; }
+    .menu-btn.selected {
+      border-color: #667eea;
+      background: linear-gradient(135deg, #eef2ff, #e9d8fd);
+      box-shadow: 0 4px 16px rgba(102,126,234,0.25);
+      transform: translateY(-2px);
+    }
+    .menu-btn.selected .menu-name { color: #553c9a; }
+
+    /* ===== Memo ===== */
+    .memo-wrap {
+      margin-bottom: 28px;
+      overflow: hidden;
+      max-height: 0;
+      transition: max-height 0.35s ease, opacity 0.35s ease;
+      opacity: 0;
+    }
+    .memo-wrap.visible { max-height: 120px; opacity: 1; }
+    .memo-wrap textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border: 2px solid #e2e8f0;
+      border-radius: 12px;
+      font-size: 14px;
+      resize: none;
+      outline: none;
+      transition: border-color 0.2s;
+      font-family: inherit;
+      color: #2d3748;
+    }
+    .memo-wrap textarea:focus { border-color: #667eea; }
+
+    /* ===== Submit Button ===== */
+    .submit-btn {
+      width: 100%;
+      padding: 16px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 0.5px;
+    }
+    .submit-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(102,126,234,0.45);
+    }
+    .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* ===== Toast ===== */
+    .toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #2d3748;
+      color: #fff;
+      padding: 14px 28px;
+      border-radius: 50px;
+      font-size: 14px;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+      transition: transform 0.4s cubic-bezier(0.34,1.56,0.64,1);
+      z-index: 9999;
+      white-space: nowrap;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast.success { background: linear-gradient(135deg, #48bb78, #38a169); }
+    .toast.error   { background: linear-gradient(135deg, #fc8181, #e53e3e); }
+
+    /* ===== Result Section ===== */
+    .result-section {
+      margin-top: 32px;
+      padding-top: 28px;
+      border-top: 2px dashed #e2e8f0;
+    }
+    .result-section h2 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #2d3748;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .result-bar-wrap { margin-bottom: 14px; }
+    .result-bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+      color: #4a5568;
+      margin-bottom: 5px;
+    }
+    .result-bar-bg {
+      background: #edf2f7;
+      border-radius: 99px;
+      height: 10px;
+      overflow: hidden;
+    }
+    .result-bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #667eea, #764ba2);
+      transition: width 0.6s ease;
+    }
+
+    /* ===== Vote List ===== */
+    .vote-list { margin-top: 20px; }
+    .vote-list h3 { font-size: 13px; font-weight: 700; color: #888; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 1px; }
+    .vote-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #f8fafc;
+      border-radius: 10px;
+      margin-bottom: 6px;
+      font-size: 13px;
+    }
+    .vote-item .badge {
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .badge-치킨    { background: #ed8936; }
+    .badge-돼지고기 { background: #e53e3e; }
+    .badge-회      { background: #3182ce; }
+    .badge-기타    { background: #805ad5; }
+    .vote-item .voter { font-weight: 700; color: #2d3748; }
+    .vote-item .memo-text { color: #718096; font-size: 12px; }
+
+    /* ===== Refresh Btn ===== */
+    .refresh-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 16px;
+      color: #667eea;
+      margin-left: auto;
+      padding: 4px;
+      transition: transform 0.3s;
+    }
+    .refresh-btn:hover { transform: rotate(180deg); }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 400px) {
+      .voter-grid { grid-template-columns: repeat(2, 1fr); }
+      .card-body  { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <!-- Header -->
+  <div class="card-header">
+    <span class="emoji">🍽️</span>
+    <h1>오늘 회식 메뉴 투표</h1>
+    <p>먹고 싶은 메뉴를 선택해 주세요!</p>
+  </div>
+
+  <!-- Body -->
+  <div class="card-body">
+
+    <!-- 투표자 선택 -->
+    <p class="section-label">👤 투표자 선택</p>
+    <div class="voter-grid" id="voterGrid"></div>
+
+    <!-- 메뉴 선택 -->
+    <p class="section-label">🍴 메뉴 선택</p>
+    <div class="menu-grid" id="menuGrid"></div>
+
+    <!-- 기타 메모 -->
+    <div class="memo-wrap" id="memoWrap">
+      <textarea id="memoInput" rows="3" placeholder="기타 메뉴를 입력해 주세요 (예: 삼겹살, 초밥 등)"></textarea>
+    </div>
+
+    <!-- 제출 -->
+    <button class="submit-btn" id="submitBtn" disabled>투표하기</button>
+
+    <!-- 결과 -->
+    <div class="result-section" id="resultSection">
+      <h2>
+        📊 실시간 투표 현황
+        <button class="refresh-btn" id="refreshBtn" title="새로고침">🔄</button>
+      </h2>
+      <div id="resultBars"></div>
+      <div class="vote-list">
+        <h3>투표 내역</h3>
+        <div id="voteList"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+  // ===== Supabase 초기화 =====
+  const { createClient } = supabase;
+  const sb = createClient(
+    'https://nevivoegbvjcerqfqxdm.supabase.co',
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5ldml2b2VnYnZqY2VycWZxeGRtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYxODY1OTEsImV4cCI6MjA5MTc2MjU5MX0._jbIaQpXko1JAZue8fyFGveFVD7gLDkCmz0EhJOIrvM'
+  );
+
+  // ===== 정적 데이터 =====
+  const VOTERS = ['김완영','김봉균','김수한','김수희','신동호','이경수','이기수','한동철'];
+  const MENUS  = [
+    { name: '치킨',    emoji: '🍗' },
+    { name: '돼지고기', emoji: '🥩' },
+    { name: '회',      emoji: '🐟' },
+    { name: '기타',    emoji: '✏️' },
+  ];
+
+  let selectedVoter = null;
+  let selectedMenu  = null;
+
+  // ===== 투표자 버튼 렌더링 =====
+  const voterGrid = document.getElementById('voterGrid');
+  VOTERS.forEach(name => {
+    const btn = document.createElement('button');
+    btn.className = 'voter-btn';
+    btn.textContent = name;
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.voter-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      selectedVoter = name;
+      checkReady();
+    });
+    voterGrid.appendChild(btn);
+  });
+
+  // ===== 메뉴 버튼 렌더링 =====
+  const menuGrid  = document.getElementById('menuGrid');
+  const memoWrap  = document.getElementById('memoWrap');
+  const memoInput = document.getElementById('memoInput');
+
+  MENUS.forEach(m => {
+    const btn = document.createElement('button');
+    btn.className = 'menu-btn';
+    btn.innerHTML = `<span class="menu-emoji">${m.emoji}</span><span class="menu-name">${m.name}</span>`;
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.menu-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      selectedMenu = m.name;
+      // 기타 메모 토글
+      if (m.name === '기타') {
+        memoWrap.classList.add('visible');
+        memoInput.focus();
+      } else {
+        memoWrap.classList.remove('visible');
+        memoInput.value = '';
+      }
+      checkReady();
+    });
+    menuGrid.appendChild(btn);
+  });
+
+  // ===== 제출 버튼 활성화 체크 =====
+  function checkReady() {
+    document.getElementById('submitBtn').disabled = !(selectedVoter && selectedMenu);
+  }
+
+  // ===== 투표 제출 =====
+  document.getElementById('submitBtn').addEventListener('click', async () => {
+    const btn  = document.getElementById('submitBtn');
+    const memo = selectedMenu === '기타' ? memoInput.value.trim() : null;
+
+    btn.disabled = true;
+    btn.textContent = '저장 중...';
+
+    // 중복 투표 체크
+    const { data: existing } = await sb
+      .from('votes')
+      .select('id')
+      .eq('voter_name', selectedVoter)
+      .maybeSingle();
+
+    if (existing) {
+      showToast('⚠️ 이미 투표하셨습니다!', 'error');
+      btn.disabled = false;
+      btn.textContent = '투표하기';
+      return;
+    }
+
+    const { error } = await sb.from('votes').insert({
+      voter_name: selectedVoter,
+      menu:       selectedMenu,
+      memo:       memo || null,
+    });
+
+    if (error) {
+      showToast('❌ 저장 실패: ' + error.message, 'error');
+    } else {
+      showToast(`✅ ${selectedVoter}님의 투표가 완료되었습니다!`, 'success');
+      // 초기화
+      document.querySelectorAll('.voter-btn, .menu-btn').forEach(b => b.classList.remove('selected'));
+      memoWrap.classList.remove('visible');
+      memoInput.value = '';
+      selectedVoter = null;
+      selectedMenu  = null;
+      loadResults();
+    }
+
+    btn.disabled = false;
+    btn.textContent = '투표하기';
+  });
+
+  // ===== 결과 로드 =====
+  async function loadResults() {
+    const { data, error } = await sb
+      .from('votes')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if (error) { console.error(error); return; }
+
+    renderBars(data);
+    renderList(data);
+  }
+
+  function renderBars(data) {
+    const counts = { '치킨': 0, '돼지고기': 0, '회': 0, '기타': 0 };
+    data.forEach(v => { if (counts[v.menu] !== undefined) counts[v.menu]++; });
+    const total = data.length || 1;
+
+    const container = document.getElementById('resultBars');
+    container.innerHTML = '';
+    MENUS.forEach(m => {
+      const cnt  = counts[m.name];
+      const pct  = Math.round((cnt / total) * 100);
+      container.innerHTML += `
+        <div class="result-bar-wrap">
+          <div class="result-bar-label">
+            <span>${m.emoji} ${m.name}</span>
+            <span>${cnt}표 (${pct}%)</span>
+          </div>
+          <div class="result-bar-bg">
+            <div class="result-bar-fill" style="width:${pct}%"></div>
+          </div>
+        </div>`;
+    });
+  }
+
+  function renderList(data) {
+    const container = document.getElementById('voteList');
+    if (!data.length) {
+      container.innerHTML = '<p style="color:#aaa;font-size:13px;text-align:center;padding:12px 0;">아직 투표가 없습니다.</p>';
+      return;
+    }
+    container.innerHTML = data.map(v => `
+      <div class="vote-item">
+        <span class="badge badge-${v.menu}">${v.menu}</span>
+        <span class="voter">${v.voter_name}</span>
+        ${v.memo ? `<span class="memo-text">💬 ${v.memo}</span>` : ''}
+      </div>`).join('');
+  }
+
+  // ===== 새로고침 버튼 =====
+  document.getElementById('refreshBtn').addEventListener('click', () => {
+    const btn = document.getElementById('refreshBtn');
+    btn.style.transform = 'rotate(360deg)';
+    setTimeout(() => btn.style.transform = '', 400);
+    loadResults();
+  });
+
+  // ===== Toast =====
+  function showToast(msg, type = '') {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = `toast ${type} show`;
+    setTimeout(() => t.classList.remove('show'), 3000);
+  }
+
+  // ===== 실시간 구독 =====
+  sb.channel('votes-channel')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'votes' }, loadResults)
+    .subscribe();
+
+  // ===== 초기 로드 =====
+  loadResults();
+</script>
+</body>
+</html>
